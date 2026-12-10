@@ -2,7 +2,7 @@ import { QUESTIONS, TIERS } from "./questions.js";
 import { GameCanvas } from "./game-canvas.js";
 import { sound } from "./audio.js";
 
-const STORAGE_KEY = "faiz_macera_state_v1";
+const STORAGE_KEY = "faiz_macera_state_v2";
 
 const DEFAULT_STATE = {
   currentLevel: 1,
@@ -10,14 +10,17 @@ const DEFAULT_STATE = {
   completedLevels: [],
   firstTryCorrectIds: [],
   totalAttempts: 0,
+  lives: 2,
+  maxLives: 2,
+  shieldCharges: 0,
   score: 0,
   streak: 0,
   bestStreak: 0,
   energy: 2,
-  shieldCharges: 0,
   elapsedSeconds: 0,
   teacherMode: false,
-  muted: false,
+  sfxMuted: false,
+  musicMuted: false,
   gameCompleted: false
 };
 
@@ -25,6 +28,7 @@ class FaizGameApp {
   constructor() {
     this.state = this.loadState();
     this.timerId = null;
+    this.toastTimer = null;
     this.levelAttemptedWrong = false;
     this.eliminatedOptions = new Set();
     this.levelCleared = false;
@@ -42,7 +46,8 @@ class FaizGameApp {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return { ...DEFAULT_STATE };
-      return { ...DEFAULT_STATE, ...JSON.parse(raw) };
+      const parsed = JSON.parse(raw);
+      return { ...DEFAULT_STATE, ...parsed, lives: Math.max(1, Math.min(2, parsed.lives ?? 2)) };
     } catch {
       return { ...DEFAULT_STATE };
     }
@@ -61,6 +66,9 @@ class FaizGameApp {
       brandBtn: document.getElementById("brandBtn"),
       worldLabel: document.getElementById("worldLabel"),
       hudLevel: document.getElementById("hudLevel"),
+      hudLives: document.getElementById("hudLives"),
+      hudShieldPill: document.getElementById("hudShieldPill"),
+      hudShield: document.getElementById("hudShield"),
       hudScore: document.getElementById("hudScore"),
       hudStreak: document.getElementById("hudStreak"),
       hudEnergy: document.getElementById("hudEnergy"),
@@ -70,11 +78,17 @@ class FaizGameApp {
       charBonus: document.getElementById("charBonus"),
 
       installBtn: document.getElementById("installBtn"),
+      helpBtn: document.getElementById("helpBtn"),
       mapBtn: document.getElementById("mapBtn"),
+      musicBtn: document.getElementById("musicBtn"),
       soundBtn: document.getElementById("soundBtn"),
-      jumpBtn: document.getElementById("jumpBtn"),
-      skipRunBtn: document.getElementById("skipRunBtn"),
-      canvasWrapper: document.getElementById("canvasWrapper"),
+
+      stageToast: document.getElementById("stageToast"),
+      courseStatusText: document.getElementById("courseStatusText"),
+      btnLeft: document.getElementById("btnLeft"),
+      btnRight: document.getElementById("btnRight"),
+      btnCrouch: document.getElementById("btnCrouch"),
+      btnJump: document.getElementById("btnJump"),
 
       startPanel: document.getElementById("startPanel"),
       startGameBtn: document.getElementById("startGameBtn"),
@@ -86,17 +100,15 @@ class FaizGameApp {
       qLevelPill: document.getElementById("qLevelPill"),
       qTopic: document.getElementById("qTopic"),
       qObstacle: document.getElementById("qObstacle"),
-      runningNotice: document.getElementById("runningNotice"),
-      challengeBody: document.getElementById("challengeBody"),
       questionText: document.getElementById("questionText"),
       optionsGrid: document.getElementById("optionsGrid"),
 
       hintBtn: document.getElementById("hintBtn"),
+      buyShieldBtn: document.getElementById("buyShieldBtn"),
       fiftyBtn: document.getElementById("fiftyBtn"),
       fiftyLockTag: document.getElementById("fiftyLockTag"),
       formulaBtn: document.getElementById("formulaBtn"),
       formulaLockTag: document.getElementById("formulaLockTag"),
-      shieldCount: document.getElementById("shieldCount"),
 
       feedbackBox: document.getElementById("feedbackBox"),
       feedbackHeader: document.getElementById("feedbackHeader"),
@@ -104,12 +116,20 @@ class FaizGameApp {
       nextLevelWrap: document.getElementById("nextLevelWrap"),
       nextLevelBtn: document.getElementById("nextLevelBtn"),
 
+      gameoverPanel: document.getElementById("gameoverPanel"),
+      gameoverReason: document.getElementById("gameoverReason"),
+      goLevel: document.getElementById("goLevel"),
+      goScore: document.getElementById("goScore"),
+      goStreak: document.getElementById("goStreak"),
+      restartAfterGameOverBtn: document.getElementById("restartAfterGameOverBtn"),
+
       victoryPanel: document.getElementById("victoryPanel"),
       vAccuracy: document.getElementById("vAccuracy"),
       vScore: document.getElementById("vScore"),
       vTime: document.getElementById("vTime"),
       vAttempts: document.getElementById("vAttempts"),
       vBestStreak: document.getElementById("vBestStreak"),
+      vLives: document.getElementById("vLives"),
       playAgainBtn: document.getElementById("playAgainBtn"),
       victoryMapBtn: document.getElementById("victoryMapBtn"),
 
@@ -127,12 +147,23 @@ class FaizGameApp {
       resetProgressBtn: document.getElementById("resetProgressBtn"),
       mapTiers: document.getElementById("mapTiers"),
 
+      helpModal: document.getElementById("helpModal"),
+      closeHelpBtn: document.getElementById("closeHelpBtn"),
+
       installModal: document.getElementById("installModal"),
       closeInstallBtn: document.getElementById("closeInstallBtn")
     };
 
-    sound.setMuted(this.state.muted);
-    this.el.soundBtn.textContent = this.state.muted ? "🔇" : "🔊";
+    sound.setSfxMuted(this.state.sfxMuted);
+    sound.setMusicMuted(this.state.musicMuted);
+    this.syncAudioButtons();
+  }
+
+  syncAudioButtons() {
+    this.el.soundBtn.textContent = this.state.sfxMuted ? "🔇" : "🔊";
+    this.el.soundBtn.classList.toggle("muted", this.state.sfxMuted);
+    this.el.musicBtn.textContent = this.state.musicMuted ? "🎵✕" : "🎵";
+    this.el.musicBtn.classList.toggle("muted", this.state.musicMuted);
   }
 
   initCanvas() {
@@ -144,6 +175,16 @@ class FaizGameApp {
         this.saveState();
         this.updateHUD();
       },
+      onCollectShield: () => {
+        this.state.shieldCharges += 1;
+        this.gameCanvas.setShieldActive(true);
+        this.showToast("🛡️ Qalxan aktivləşdi! Növbəti zərbəni və ya səhvi udacaq.");
+        this.saveState();
+        this.updateHUD();
+      },
+      onHazardHit: (kind) => {
+        this.handlePhysicalHit(kind);
+      },
       onReachObstacle: () => {
         this.showObstacleQuestion();
       }
@@ -151,46 +192,93 @@ class FaizGameApp {
     this.gameCanvas.start();
   }
 
-  bindEvents() {
-    this.el.startGameBtn.addEventListener("click", () => {
-      this.startFreshGame();
-    });
+  bindHoldButton(btn, onStart, onEnd) {
+    const press = (e) => {
+      e.preventDefault();
+      btn.classList.add("pressed");
+      onStart();
+    };
+    const release = (e) => {
+      if (e) e.preventDefault();
+      btn.classList.remove("pressed");
+      onEnd();
+    };
+    btn.addEventListener("pointerdown", press);
+    btn.addEventListener("pointerup", release);
+    btn.addEventListener("pointerleave", release);
+    btn.addEventListener("pointercancel", release);
+  }
 
-    this.el.continueGameBtn.addEventListener("click", () => {
-      this.startLevel(this.state.currentLevel);
-    });
+  bindEvents() {
+    this.el.startGameBtn.addEventListener("click", () => this.startFreshGame());
+    this.el.continueGameBtn.addEventListener("click", () => this.startLevel(this.state.currentLevel));
+    this.el.restartAfterGameOverBtn.addEventListener("click", () => this.startFreshGame());
+    this.el.playAgainBtn.addEventListener("click", () => this.startFreshGame());
 
     this.el.brandBtn.addEventListener("click", () => {
       this.stopTimer();
       this.renderStartScreen();
     });
 
-    this.el.jumpBtn.addEventListener("click", () => this.gameCanvas.jump());
-    this.el.canvasWrapper.addEventListener("pointerdown", (e) => {
-      if (e.target.closest("button")) return;
+    // Touch / On-screen pad controls
+    this.bindHoldButton(
+      this.el.btnLeft,
+      () => this.gameCanvas.setInput("left", true),
+      () => this.gameCanvas.setInput("left", false)
+    );
+    this.bindHoldButton(
+      this.el.btnRight,
+      () => this.gameCanvas.setInput("right", true),
+      () => this.gameCanvas.setInput("right", false)
+    );
+    this.bindHoldButton(
+      this.el.btnCrouch,
+      () => this.gameCanvas.setInput("crouch", true),
+      () => this.gameCanvas.setInput("crouch", false)
+    );
+    this.el.btnJump.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      this.el.btnJump.classList.add("pressed");
       this.gameCanvas.jump();
     });
+    const releaseJump = () => this.el.btnJump.classList.remove("pressed");
+    this.el.btnJump.addEventListener("pointerup", releaseJump);
+    this.el.btnJump.addEventListener("pointerleave", releaseJump);
+    this.el.btnJump.addEventListener("pointercancel", releaseJump);
 
-    this.el.skipRunBtn.addEventListener("click", () => {
-      this.gameCanvas.snapToObstacle();
-    });
-
+    // Power-up & Gate actions
     this.el.hintBtn.addEventListener("click", () => this.useHint());
+    this.el.buyShieldBtn.addEventListener("click", () => this.buyShield());
     this.el.fiftyBtn.addEventListener("click", () => this.useFiftyFifty());
     this.el.formulaBtn.addEventListener("click", () => this.useFormulaPower());
     this.el.nextLevelBtn.addEventListener("click", () => this.advanceAfterClear());
 
+    // Audio toggles
     this.el.soundBtn.addEventListener("click", () => {
-      this.state.muted = !this.state.muted;
-      sound.setMuted(this.state.muted);
-      this.el.soundBtn.textContent = this.state.muted ? "🔇" : "🔊";
+      this.state.sfxMuted = !this.state.sfxMuted;
+      sound.setSfxMuted(this.state.sfxMuted);
+      this.syncAudioButtons();
       this.saveState();
     });
 
+    this.el.musicBtn.addEventListener("click", () => {
+      this.state.musicMuted = !this.state.musicMuted;
+      sound.setMusicMuted(this.state.musicMuted);
+      if (!this.state.musicMuted) {
+        sound.startMusic();
+      }
+      this.syncAudioButtons();
+      this.saveState();
+    });
+
+    // Modals
     this.el.mapBtn.addEventListener("click", () => this.openMap());
     this.el.openMapStartBtn.addEventListener("click", () => this.openMap());
     this.el.victoryMapBtn.addEventListener("click", () => this.openMap());
     this.el.closeMapBtn.addEventListener("click", () => this.el.mapModal.classList.add("hidden"));
+
+    this.el.helpBtn.addEventListener("click", () => this.el.helpModal.classList.remove("hidden"));
+    this.el.closeHelpBtn.addEventListener("click", () => this.el.helpModal.classList.add("hidden"));
 
     this.el.teacherModeToggle.checked = this.state.teacherMode;
     this.el.teacherModeToggle.addEventListener("change", (e) => {
@@ -200,14 +288,9 @@ class FaizGameApp {
     });
 
     this.el.resetProgressBtn.addEventListener("click", () => {
-      this.state = { ...DEFAULT_STATE, muted: this.state.muted };
-      this.saveState();
+      this.resetRunState();
       this.renderMapGrid();
       this.updateHUD();
-    });
-
-    this.el.playAgainBtn.addEventListener("click", () => {
-      this.startFreshGame();
     });
 
     this.el.evoContinueBtn.addEventListener("click", () => {
@@ -215,10 +298,19 @@ class FaizGameApp {
       this.startLevel(this.state.currentLevel);
     });
 
-    // Keyboard shortcuts
+    // Keyboard movement + answer shortcuts
     window.addEventListener("keydown", (e) => {
-      if (e.code === "Space" || e.code === "ArrowUp") {
-        if (!this.el.questionPanel.classList.contains("hidden")) {
+      if (this.gameCanvas.state === "playing") {
+        if (e.code === "ArrowLeft" || e.code === "KeyA") {
+          e.preventDefault();
+          this.gameCanvas.setInput("left", true);
+        } else if (e.code === "ArrowRight" || e.code === "KeyD") {
+          e.preventDefault();
+          this.gameCanvas.setInput("right", true);
+        } else if (e.code === "ArrowDown" || e.code === "KeyS") {
+          e.preventDefault();
+          this.gameCanvas.setInput("crouch", true);
+        } else if ((e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") && !e.repeat) {
           e.preventDefault();
           this.gameCanvas.jump();
         }
@@ -226,7 +318,7 @@ class FaizGameApp {
 
       if (!this.el.questionPanel.classList.contains("hidden") && !this.levelCleared) {
         const keyMap = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3 };
-        if (e.code in keyMap && this.gameCanvas.state === "at_obstacle") {
+        if (e.code in keyMap) {
           const idx = keyMap[e.code];
           const btn = this.el.optionsGrid.querySelectorAll(".option-btn")[idx];
           if (btn && !btn.disabled) btn.click();
@@ -236,6 +328,20 @@ class FaizGameApp {
       if (e.code === "Enter" && this.levelCleared && !this.el.nextLevelWrap.classList.contains("hidden")) {
         this.advanceAfterClear();
       }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      if (e.code === "ArrowLeft" || e.code === "KeyA") {
+        this.gameCanvas.setInput("left", false);
+      } else if (e.code === "ArrowRight" || e.code === "KeyD") {
+        this.gameCanvas.setInput("right", false);
+      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
+        this.gameCanvas.setInput("crouch", false);
+      }
+    });
+
+    window.addEventListener("blur", () => {
+      this.gameCanvas.clearInputs();
     });
 
     // PWA Install Prompt
@@ -259,7 +365,6 @@ class FaizGameApp {
       this.el.installModal.classList.add("hidden");
     });
 
-    // Always allow opening install info on iOS Safari if standalone not active
     const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone;
     if (!isStandalone && /iPhone|iPad|iPod/i.test(navigator.userAgent)) {
       this.el.installBtn.classList.remove("hidden");
@@ -270,6 +375,15 @@ class FaizGameApp {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
+  }
+
+  showToast(msg) {
+    this.el.stageToast.textContent = msg;
+    this.el.stageToast.classList.remove("hidden");
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => {
+      this.el.stageToast.classList.add("hidden");
+    }, 2400);
   }
 
   getTierForLevel(level) {
@@ -292,9 +406,23 @@ class FaizGameApp {
     }
   }
 
+  resetRunState() {
+    const keepTeacher = this.state.teacherMode;
+    const keepSfx = this.state.sfxMuted;
+    const keepMusic = this.state.musicMuted;
+    this.state = {
+      ...DEFAULT_STATE,
+      teacherMode: keepTeacher,
+      sfxMuted: keepSfx,
+      musicMuted: keepMusic
+    };
+    this.saveState();
+  }
+
   renderStartScreen() {
     this.el.startPanel.classList.remove("hidden");
     this.el.questionPanel.classList.add("hidden");
+    this.el.gameoverPanel.classList.add("hidden");
     this.el.victoryPanel.classList.add("hidden");
 
     if (this.state.currentLevel > 1 || this.state.completedLevels.length > 0) {
@@ -312,10 +440,8 @@ class FaizGameApp {
   }
 
   startFreshGame() {
-    const keepTeacher = this.state.teacherMode;
-    const keepMuted = this.state.muted;
-    this.state = { ...DEFAULT_STATE, teacherMode: keepTeacher, muted: keepMuted };
-    this.saveState();
+    this.resetRunState();
+    if (!this.state.musicMuted) sound.startMusic();
     this.startLevel(1);
   }
 
@@ -325,52 +451,88 @@ class FaizGameApp {
     const q = QUESTIONS[clamped - 1];
     const tier = this.getTierForLevel(clamped);
 
-    // Ensure tier shield minimum when playing Tier 2 or Tier 3
-    if (tier === 2 && this.state.shieldCharges < 1 && !this.state.completedLevels.includes(clamped)) {
-      this.state.shieldCharges = Math.max(this.state.shieldCharges, 1);
-    }
-    if (tier === 3 && this.state.shieldCharges < 2 && !this.state.completedLevels.includes(clamped)) {
-      this.state.shieldCharges = Math.max(this.state.shieldCharges, 2);
-    }
+    sound.setTier(tier);
+    if (!this.state.musicMuted) sound.startMusic();
 
     this.levelAttemptedWrong = false;
     this.levelCleared = false;
     this.eliminatedOptions.clear();
 
     this.el.startPanel.classList.add("hidden");
+    this.el.gameoverPanel.classList.add("hidden");
     this.el.victoryPanel.classList.add("hidden");
-    this.el.questionPanel.classList.remove("hidden");
+    this.el.questionPanel.classList.add("hidden");
     this.el.feedbackBox.classList.add("hidden");
     this.el.nextLevelWrap.classList.add("hidden");
-    this.el.runningNotice.classList.remove("hidden");
-    this.el.challengeBody.classList.add("hidden");
-    this.el.skipRunBtn.classList.remove("hidden");
 
-    this.el.qLevelPill.textContent = `Mərhələ ${q.id} / 30`;
-    this.el.qTopic.textContent = `${TIERS[tier].name} • ${q.topic}`;
-    this.el.qObstacle.textContent = `🚧 ${q.obstacleName}`;
+    this.el.courseStatusText.innerHTML = `<strong>Mərhələ ${q.id}:</strong> Maneələri aş və <strong>%? Qapısına</strong> çat!`;
 
     this.saveState();
     this.updateHUD();
     this.startTimer();
 
-    this.gameCanvas.setupLevel(q, tier);
+    this.gameCanvas.setupLevel(q, tier, this.state.shieldCharges > 0);
+  }
+
+  handlePhysicalHit(kind) {
+    if (this.state.shieldCharges > 0) {
+      this.state.shieldCharges -= 1;
+      sound.playShieldBlock();
+      this.gameCanvas.setShieldActive(this.state.shieldCharges > 0);
+      this.gameCanvas.triggerWrongBump(true);
+      this.showToast("🛡️ Qalxan zərbəni uddu! Haqqınız itirilmədi.");
+      this.saveState();
+      this.updateHUD();
+      return;
+    }
+
+    this.state.lives = Math.max(0, this.state.lives - 1);
+    this.state.streak = 0;
+    sound.playHurt();
+    this.gameCanvas.triggerWrongBump(false);
+    this.saveState();
+    this.updateHUD();
+
+    if (this.state.lives <= 0) {
+      const reason =
+        kind === "gap"
+          ? "Uçuruma düşərək son haqqınızı itirdiniz. Qaydalara əsasən oyun 1-ci mərhələdən sıfırlanır."
+          : "Fiziki maneəyə dəyərək son haqqınızı itirdiniz. Qaydalara əsasən oyun 1-ci mərhələdən sıfırlanır.";
+      this.triggerGameOver(reason);
+    } else {
+      this.showToast(
+        kind === "gap"
+          ? `💔 Uçuruma düşdünüz! Qalan haqq: ${this.state.lives} ❤️`
+          : `💔 Maneəyə toxundunuz! Qalan haqq: ${this.state.lives} ❤️`
+      );
+    }
   }
 
   showObstacleQuestion() {
     const q = QUESTIONS[this.state.currentLevel - 1];
     const tier = this.getTierForLevel(this.state.currentLevel);
 
-    this.el.runningNotice.classList.add("hidden");
-    this.el.skipRunBtn.classList.add("hidden");
-    this.el.challengeBody.classList.remove("hidden");
-    this.el.questionText.textContent = q.question;
+    this.el.questionPanel.classList.remove("hidden");
+    this.el.feedbackBox.classList.add("hidden");
+    this.el.nextLevelWrap.classList.add("hidden");
 
-    // Power-up states
-    this.el.hintBtn.disabled = this.state.energy < 1;
+    this.el.qLevelPill.textContent = `Mərhələ ${q.id} / 30`;
+    this.el.qTopic.textContent = `${TIERS[tier].name} • ${q.topic}`;
+    this.el.qObstacle.textContent = `🚧 ${q.obstacleName}`;
+    this.el.questionText.textContent = q.question;
+    this.el.courseStatusText.innerHTML = `🚪 <strong>${q.obstacleName}</strong> qarşısındasınız — sualı cavablayın!`;
+
+    this.refreshPowerButtons(tier);
+    this.renderOptions(q);
+    this.el.questionPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  refreshPowerButtons(tier) {
+    this.el.hintBtn.disabled = this.state.energy < 1 || this.levelCleared;
+    this.el.buyShieldBtn.disabled = this.state.energy < 2 || this.levelCleared;
 
     if (tier >= 2) {
-      this.el.fiftyBtn.disabled = this.state.energy < 1;
+      this.el.fiftyBtn.disabled = this.state.energy < 1 || this.levelCleared;
       this.el.fiftyLockTag.textContent = "1 ⚡";
     } else {
       this.el.fiftyBtn.disabled = true;
@@ -378,14 +540,12 @@ class FaizGameApp {
     }
 
     if (tier >= 3) {
-      this.el.formulaBtn.disabled = this.state.energy < 1;
+      this.el.formulaBtn.disabled = this.state.energy < 1 || this.levelCleared;
       this.el.formulaLockTag.textContent = "1 ⚡";
     } else {
       this.el.formulaBtn.disabled = true;
       this.el.formulaLockTag.textContent = "Mərhələ 21+";
     }
-
-    this.renderOptions(q);
   }
 
   renderOptions(q) {
@@ -412,10 +572,10 @@ class FaizGameApp {
       this.levelCleared = true;
       btnEl.classList.add("correct");
       this.disableAllOptions();
+      this.refreshPowerButtons(tier);
 
       sound.playCorrect();
 
-      // Track first-try accuracy
       if (!this.levelAttemptedWrong && !this.state.firstTryCorrectIds.includes(q.id)) {
         this.state.firstTryCorrectIds.push(q.id);
       }
@@ -426,18 +586,16 @@ class FaizGameApp {
         this.state.highestUnlocked = q.id + 1;
       }
 
-      // Score & Streak
       this.state.streak += 1;
       if (this.state.streak > this.state.bestStreak) {
         this.state.bestStreak = this.state.streak;
       }
       const mult = TIERS[tier].multiplier;
-      const basePts = this.levelAttemptedWrong ? 70 : 100;
+      const basePts = this.levelAttemptedWrong ? 75 : 110;
       const streakBonus = Math.min(this.state.streak * 10, 80);
       const earned = Math.round((basePts + streakBonus) * mult);
       this.state.score += earned;
 
-      // Reward 1 energy every 3 streak
       if (this.state.streak % 3 === 0) {
         this.state.energy += 1;
       }
@@ -445,43 +603,83 @@ class FaizGameApp {
       this.saveState();
       this.updateHUD();
 
-      // Show explanation
       this.el.feedbackBox.className = "feedback-box success";
-      this.el.feedbackHeader.textContent = `✅ Əla! +${earned} xal qazandın!`;
+      this.el.feedbackHeader.textContent = `✅ Düzgündür! +${earned} xal qazandınız!`;
       this.el.feedbackText.textContent = `İzah: ${q.explanation}`;
       this.el.feedbackBox.classList.remove("hidden");
 
-      this.gameCanvas.triggerClearObstacle(() => {
+      this.gameCanvas.triggerClearGate(() => {
         this.el.nextLevelWrap.classList.remove("hidden");
         this.el.nextLevelBtn.textContent =
           q.id === 30 ? "🏆 Final Nəticəsini Gör →" : "Növbəti Mərhələyə Keç →";
       });
     } else {
-      // Wrong answer
       this.levelAttemptedWrong = true;
       btnEl.classList.add("wrong");
       btnEl.disabled = true;
-      sound.playWrong();
 
-      let shieldUsed = false;
       if (this.state.shieldCharges > 0) {
         this.state.shieldCharges -= 1;
-        shieldUsed = true;
-      } else {
-        this.state.streak = 0;
+        sound.playShieldBlock();
+        this.gameCanvas.setShieldActive(this.state.shieldCharges > 0);
+        this.gameCanvas.triggerWrongBump(true);
+        this.saveState();
+        this.updateHUD();
+        this.refreshPowerButtons(tier);
+
+        this.el.feedbackBox.className = "feedback-box hint";
+        this.el.feedbackHeader.textContent = "🛡️ Səhv cavab, amma Qalxan haqqınızı və seriyanızı qorudu!";
+        this.el.feedbackText.textContent = `İpucu: ${q.hint}`;
+        this.el.feedbackBox.classList.remove("hidden");
+        return;
       }
 
-      this.gameCanvas.triggerWrongBump(shieldUsed);
+      // No shield: deduct 1 life
+      this.state.lives = Math.max(0, this.state.lives - 1);
+      this.state.streak = 0;
+      sound.playWrong();
+      this.gameCanvas.triggerWrongBump(false);
       this.saveState();
       this.updateHUD();
+      this.refreshPowerButtons(tier);
 
-      this.el.feedbackBox.className = "feedback-box error";
-      this.el.feedbackHeader.textContent = shieldUsed
-        ? "🛡️ Səhv cavab, amma Qalxan seriyanı qorudu! Yenidən cəhd et:"
-        : "❌ Səhv cavab! Gəl birlikdə düşünək:";
-      this.el.feedbackText.textContent = `İpucu: ${q.hint}`;
-      this.el.feedbackBox.classList.remove("hidden");
+      if (this.state.lives <= 0) {
+        this.disableAllOptions();
+        this.triggerGameOver(
+          `Səhv cavab nəticəsində 2 haqqınızın hamısı bitdi. (Doğru izah: ${q.explanation})`
+        );
+      } else {
+        this.el.feedbackBox.className = "feedback-box error";
+        this.el.feedbackHeader.textContent = `❌ Səhv cavab! -1 ❤️ (Qalan haqq: ${this.state.lives} ❤️)`;
+        this.el.feedbackText.textContent = `İpucu: ${q.hint} Yenidən cəhd edin!`;
+        this.el.feedbackBox.classList.remove("hidden");
+      }
     }
+  }
+
+  triggerGameOver(reasonText) {
+    this.stopTimer();
+    sound.stopMusic();
+    sound.playGameOver();
+    this.gameCanvas.triggerGameOver();
+
+    const reachedLevel = this.state.currentLevel;
+    const lostScore = this.state.score;
+    const lostBestStreak = this.state.bestStreak;
+
+    // Complete run reset back to Level 1 / zero progress!
+    this.resetRunState();
+    this.updateHUD();
+
+    this.el.questionPanel.classList.add("hidden");
+    this.el.startPanel.classList.add("hidden");
+    this.el.victoryPanel.classList.add("hidden");
+    this.el.gameoverPanel.classList.remove("hidden");
+
+    this.el.gameoverReason.textContent = reasonText;
+    this.el.goLevel.textContent = `${reachedLevel} / 30`;
+    this.el.goScore.textContent = String(lostScore);
+    this.el.goStreak.textContent = `🔥 ${lostBestStreak}`;
   }
 
   disableAllOptions() {
@@ -497,12 +695,25 @@ class FaizGameApp {
     sound.playPowerup();
     this.saveState();
     this.updateHUD();
+    this.refreshPowerButtons(this.getTierForLevel(this.state.currentLevel));
     this.el.hintBtn.disabled = true;
 
     this.el.feedbackBox.className = "feedback-box hint";
     this.el.feedbackHeader.textContent = "💡 İpucu:";
     this.el.feedbackText.textContent = q.hint;
     this.el.feedbackBox.classList.remove("hidden");
+  }
+
+  buyShield() {
+    if (this.state.energy < 2 || this.levelCleared) return;
+    this.state.energy -= 2;
+    this.state.shieldCharges += 1;
+    sound.playShieldPickup();
+    this.gameCanvas.setShieldActive(true);
+    this.saveState();
+    this.updateHUD();
+    this.refreshPowerButtons(this.getTierForLevel(this.state.currentLevel));
+    this.showToast("🛡️ Qalxan alındı! İndi aktivdir.");
   }
 
   useFiftyFifty() {
@@ -519,7 +730,6 @@ class FaizGameApp {
     this.state.energy -= 1;
     sound.playPowerup();
 
-    // Shuffle and eliminate up to 2 wrong choices
     wrongIndices.sort(() => Math.random() - 0.5);
     wrongIndices.slice(0, 2).forEach((i) => {
       this.eliminatedOptions.add(i);
@@ -527,9 +737,10 @@ class FaizGameApp {
       buttons[i].disabled = true;
     });
 
-    this.el.fiftyBtn.disabled = true;
     this.saveState();
     this.updateHUD();
+    this.refreshPowerButtons(tier);
+    this.el.fiftyBtn.disabled = true;
   }
 
   useFormulaPower() {
@@ -538,9 +749,10 @@ class FaizGameApp {
     const q = QUESTIONS[this.state.currentLevel - 1];
     this.state.energy -= 1;
     sound.playPowerup();
-    this.el.formulaBtn.disabled = true;
     this.saveState();
     this.updateHUD();
+    this.refreshPowerButtons(tier);
+    this.el.formulaBtn.disabled = true;
 
     this.el.feedbackBox.className = "feedback-box hint";
     this.el.feedbackHeader.textContent = "📐 Formula Gücü (Addım-addım gedişat):";
@@ -551,10 +763,9 @@ class FaizGameApp {
   advanceAfterClear() {
     const solved = this.state.currentLevel;
 
-    // Check Tier Evolutions after Level 10 and Level 20!
     if (solved === 10) {
       this.state.currentLevel = 11;
-      this.state.shieldCharges = Math.max(this.state.shieldCharges, 1);
+      this.state.shieldCharges += 1;
       this.state.energy += 2;
       this.saveState();
       this.showEvolutionModal(2);
@@ -563,7 +774,7 @@ class FaizGameApp {
 
     if (solved === 20) {
       this.state.currentLevel = 21;
-      this.state.shieldCharges = Math.max(this.state.shieldCharges, 2);
+      this.state.shieldCharges += 1;
       this.state.energy += 2;
       this.saveState();
       this.showEvolutionModal(3);
@@ -580,8 +791,10 @@ class FaizGameApp {
 
   showEvolutionModal(newTier) {
     sound.playEvolution();
+    sound.setTier(newTier);
     const cfg = TIERS[newTier];
     this.gameCanvas.tier = newTier;
+    this.gameCanvas.setShieldActive(this.state.shieldCharges > 0);
     this.updateHUD();
 
     if (newTier === 2) {
@@ -589,24 +802,24 @@ class FaizGameApp {
       this.el.evoBadge.textContent = "TƏKAMÜL • MƏRHƏLƏ 10 TAMAMLANDI";
       this.el.evoTitle.textContent = `${cfg.characterTitle} Açıldı!`;
       this.el.evoDesc.textContent =
-        "İlk 10 sadə mərhələni uğurla tamamladın! Qəhrəmanın Kristal Kanyona daxil olaraq gücləndi.";
+        "İlk 10 sadə mərhələni uğurla tamamladınız! Qəhrəman Kristal Kanyona daxil olaraq gücləndi.";
       this.el.evoPerks.innerHTML = `
-        <li>⚔️ Yeni görünüş: Parlayan zireh, enerji qalxanı və ikiqat tullanış</li>
-        <li>✂️ <strong>50/50 Süzgəc</strong> gücü açıldı (2 səhv variantı silir)</li>
-        <li>🛡️ <strong>Qoruyucu Qalxan</strong>: Səhv cavabda seriyanı qoruyur</li>
-        <li>✨ Bütün xallara <strong>1.25× Çarpan</strong> və +2 ⚡ bonus enerji</li>
+        <li>⚔️ Yeni görünüş və <strong>İkiqat Tullanış</strong> bacarığı</li>
+        <li>✂️ <strong>50/50 Süzgəc</strong> gücü açıldı</li>
+        <li>🛡️ Bonus <strong>+1 Qalxan</strong> və +2 ⚡ enerji</li>
+        <li>✨ Bütün xallara <strong>1.25× Çarpan</strong></li>
       `;
     } else {
       this.el.evoGlow.textContent = "👑";
       this.el.evoBadge.textContent = "ALİ TƏKAMÜL • MƏRHƏLƏ 20 TAMAMLANDI";
       this.el.evoTitle.textContent = `${cfg.characterTitle} Açıldı!`;
       this.el.evoDesc.textContent =
-        "Orta səviyyəni də fəth etdin! İndi ən çətin imtahan səviyyəli məsələlər üçün əfsanəvi gücə sahibsən.";
+        "Orta mərhələləri fəth etdiniz! İndi ən çətin imtahan səviyyəli məsələlər üçün əfsanəvi gücə sahibsiniz.";
       this.el.evoPerks.innerHTML = `
-        <li>🌟 Yeni görünüş: Qızıl tac, qanadlar və fırlanan ulduz aurası</li>
-        <li>📐 <strong>Formula Gücü</strong> açıldı (çətin məsələlərdə quruluş ipucusu)</li>
-        <li>🛡️ <strong>İkiqat Qalxan</strong> (2 qoruyucu yük)</li>
-        <li>🔥 Bütün xallara <strong>1.5× Çarpan</strong> və +2 ⚡ bonus enerji</li>
+        <li>🌟 Qızıl tac, qanadlar, daha yüksək tullanış və sürət</li>
+        <li>📐 <strong>Formula Gücü</strong> açıldı</li>
+        <li>🛡️ Bonus <strong>+1 Qalxan</strong> və +2 ⚡ enerji</li>
+        <li>🔥 Bütün xallara <strong>1.5× Çarpan</strong></li>
       `;
     }
 
@@ -615,6 +828,7 @@ class FaizGameApp {
 
   showVictoryScreen() {
     this.stopTimer();
+    sound.stopMusic();
     this.state.gameCompleted = true;
     this.saveState();
 
@@ -623,6 +837,7 @@ class FaizGameApp {
 
     this.el.questionPanel.classList.add("hidden");
     this.el.startPanel.classList.add("hidden");
+    this.el.gameoverPanel.classList.add("hidden");
     this.el.victoryPanel.classList.remove("hidden");
 
     const firstTry = this.state.firstTryCorrectIds.length;
@@ -635,6 +850,7 @@ class FaizGameApp {
     this.el.vTime.textContent = `${mins}:${secs}`;
     this.el.vAttempts.textContent = `30 / ${Math.max(30, this.state.totalAttempts)}`;
     this.el.vBestStreak.textContent = `🔥 ${this.state.bestStreak}`;
+    this.el.vLives.textContent = "❤️".repeat(this.state.lives) || "0";
 
     this.updateHUD(true);
   }
@@ -645,10 +861,16 @@ class FaizGameApp {
     const cfg = TIERS[tier];
 
     this.el.hudLevel.textContent = `${lvl} / 30`;
+    const hearts = "❤️".repeat(this.state.lives) + "🖤".repeat(Math.max(0, 2 - this.state.lives));
+    this.el.hudLives.textContent = hearts;
+
+    this.el.hudShield.textContent =
+      this.state.shieldCharges > 0 ? `🛡️ Aktiv (${this.state.shieldCharges})` : "🛡️ Yoxdur";
+    this.el.hudShieldPill.classList.toggle("active", this.state.shieldCharges > 0);
+
     this.el.hudScore.textContent = String(this.state.score);
     this.el.hudStreak.textContent = `🔥 ${this.state.streak}`;
     this.el.hudEnergy.textContent = `⚡ ${this.state.energy}`;
-    this.el.shieldCount.textContent = String(this.state.shieldCharges);
     this.el.worldLabel.textContent = cfg.themeName;
 
     const completedCount = this.state.completedLevels.length;
