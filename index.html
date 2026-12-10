@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="Faiz Macərası — Faiz mövzusunu əyləncəli şəkildə öyrədən 30 mərhələli interaktiv riyaziyyat platformer oyunu." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Faiz Macərası" />
+
+  <title>Faiz Macərası — 30 Mərhələli Riyaziyyat Oyunu</title>
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Navigation / HUD -->
+    <header class="topbar">
+      <div class="brand" id="brandBtn" title="Başlanğıc ekranı">
+        <span class="brand-badge">%</span>
+        <div class="brand-text">
+          <strong>Faiz Macərası</strong>
+          <small id="worldLabel">Yaşıl Vadi</small>
+        </div>
+      </div>
+
+      <div class="hud-stats" id="hudStats">
+        <div class="stat-pill" title="Cari Mərhələ">
+          <span class="stat-label">Mərhələ</span>
+          <strong id="hudLevel">1 / 30</strong>
+        </div>
+        <div class="stat-pill" title="Ümumi Xal">
+          <span class="stat-label">Xal</span>
+          <strong id="hudScore">0</strong>
+        </div>
+        <div class="stat-pill streak-pill" title="Ardıcıl Düzgün Cavablar">
+          <span class="stat-label">Seriya</span>
+          <strong id="hudStreak">🔥 0</strong>
+        </div>
+        <div class="stat-pill energy-pill" title="Güc Enerjisi (Toplanan % sikkələri)">
+          <span class="stat-label">Enerji</span>
+          <strong id="hudEnergy">⚡ 2</strong>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="icon-btn hidden" id="installBtn" type="button" title="Tətbiqi quraşdır">
+          📲 <span class="btn-label">Quraşdır</span>
+        </button>
+        <button class="icon-btn" id="mapBtn" type="button" title="30 Mərhələ Xəritəsi">
+          🗺️ <span class="btn-label">Mərhələlər</span>
+        </button>
+        <button class="icon-btn" id="soundBtn" type="button" title="Səsi aç/bağla" aria-label="Səs">
+          🔊
+        </button>
+      </div>
+    </header>
+
+    <!-- Progress Strip -->
+    <div class="progress-wrap" aria-label="Ümumi irəliləyiş">
+      <div class="progress-bar" id="progressBar"></div>
+      <div class="progress-markers">
+        <span class="marker m1" title="Mərhələ 10: Faiz Cəngavəri">10</span>
+        <span class="marker m2" title="Mərhələ 20: Riyaziyyat Ustası">20</span>
+        <span class="marker m3" title="Mərhələ 30: Final">30</span>
+      </div>
+    </div>
+
+    <!-- Main Content Area -->
+    <main class="main-stage">
+      <!-- Interactive 2D Platformer Canvas -->
+      <section class="canvas-card">
+        <div class="character-banner">
+          <span class="tier-chip" id="tierChip">Səviyyə 1 • Sadə</span>
+          <span class="char-name" id="charName">🧭 Başlanğıc Kəşfiyyatçı</span>
+          <span class="char-bonus" id="charBonus">1.0× Xal</span>
+        </div>
+
+        <div class="canvas-wrapper" id="canvasWrapper">
+          <canvas id="gameCanvas" aria-label="Faiz Macərası oyun səhnəsi"></canvas>
+          <div class="canvas-controls">
+            <button class="canvas-btn" id="jumpBtn" type="button" title="Tullan (Space / ↑)">
+              ⬆️ Tullan
+            </button>
+            <button class="canvas-btn secondary hidden" id="skipRunBtn" type="button" title="Maneəyə yaxınlaş">
+              ⏩ Maneəyə Keç
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Start / Welcome Overlay Panel -->
+      <section class="panel-card start-panel" id="startPanel">
+        <div class="start-hero">
+          <div class="hero-tag">🎓 İnteraktiv Tədris Platformeri</div>
+          <h1>Faiz Mövzusunu Macəra ilə Öyrən!</h1>
+          <p>
+            30 mərhələlik maneələri aş, faiz məsələlərini həll et, qəhrəmanını təkamül etdir və
+            <strong>"Faiz"</strong> mövzusunun ustasına çevril!
+          </p>
+
+          <div class="tier-preview-grid">
+            <div class="tier-preview t1">
+              <span class="tp-badge">Mərhələ 1–10</span>
+              <strong>🧭 Başlanğıc Kəşfiyyatçı</strong>
+              <small>Sadə faizlər, kəsr və onluq çevirmələr</small>
+            </div>
+            <div class="tier-preview t2">
+              <span class="tp-badge">Mərhələ 11–20</span>
+              <strong>🛡️ Faiz Cəngavəri</strong>
+              <small>Artım/azalma, endirim, tərs faiz • 50/50 Süzgəc</small>
+            </div>
+            <div class="tier-preview t3">
+              <span class="tp-badge">Mərhələ 21–30</span>
+              <strong>👑 Riyaziyyat Ustası</strong>
+              <small>Mürəkkəb və çoxaddımlı məsələlər • Formula Gücü</small>
+            </div>
+          </div>
+
+          <div class="start-actions">
+            <button class="primary-btn lg" id="startGameBtn" type="button">
+              🚀 Oyuna Başla
+            </button>
+            <button class="secondary-btn lg hidden" id="continueGameBtn" type="button">
+              ▶️ Davam Et (<span id="continueLevelText">Mərhələ 1</span>)
+            </button>
+            <button class="ghost-btn lg" id="openMapStartBtn" type="button">
+              🗺️ Mərhələ Seçimi
+            </button>
+          </div>
+
+          <p class="controls-tip">
+            💡 İdarəetmə: Qaçış zamanı <kbd>Space</kbd> / <kbd>↑</kbd> və ya ekrana toxunaraq tullanıb
+            <strong>%</strong> enerjilərini topla, maneədə <kbd>1</kbd>–<kbd>4</kbd> ilə cavab ver!
+          </p>
+        </div>
+      </section>
+
+      <!-- Active Question & Obstacle Challenge Panel -->
+      <section class="panel-card question-panel hidden" id="questionPanel">
+        <div class="question-header">
+          <div class="q-meta">
+            <span class="q-level-pill" id="qLevelPill">Mərhələ 1</span>
+            <span class="q-topic" id="qTopic">Faiz anlayışı</span>
+          </div>
+          <div class="q-obstacle" id="qObstacle">🚧 Taxta Körpü Qapısı</div>
+        </div>
+
+        <div class="running-notice hidden" id="runningNotice">
+          🏃 Qəhrəman maneəyə doğru qaçır! Tullanaraq <strong>%</strong> enerjisi topla...
+        </div>
+
+        <div id="challengeBody">
+          <h2 class="question-text" id="questionText">Sual yüklənir...</h2>
+
+          <!-- Power-Ups Toolbar -->
+          <div class="powerups-bar">
+            <button class="power-btn" id="hintBtn" type="button" title="İpucu göstər (1 Enerji)">
+              💡 İpucu <span class="cost-tag">1 ⚡</span>
+            </button>
+            <button class="power-btn" id="fiftyBtn" type="button" title="2 səhv variantı sil (Tier 2+)">
+              ✂️ 50/50 Süzgəc <span class="cost-tag" id="fiftyLockTag">Mərhələ 11</span>
+            </button>
+            <button class="power-btn" id="formulaBtn" type="button" title="Əsas gedişatı göstər (Tier 3)">
+              📐 Formula Gücü <span class="cost-tag" id="formulaLockTag">Mərhələ 21</span>
+            </button>
+            <div class="shield-indicator" id="shieldBadge" title="Qoruyucu Qalxan">
+              🛡️ Qalxan: <strong id="shieldCount">0</strong>
+            </div>
+          </div>
+
+          <!-- Answer Options -->
+          <div class="options-grid" id="optionsGrid"></div>
+
+          <!-- Teaching Feedback & Explanation Box -->
+          <div class="feedback-box hidden" id="feedbackBox" role="status" aria-live="polite">
+            <div class="feedback-header" id="feedbackHeader"></div>
+            <p class="feedback-text" id="feedbackText"></p>
+            <div class="feedback-actions hidden" id="nextLevelWrap">
+              <button class="primary-btn" id="nextLevelBtn" type="button">
+                Növbəti Mərhələyə Keç →
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Victory Screen (After Level 30) -->
+      <section class="panel-card victory-panel hidden" id="victoryPanel">
+        <div class="victory-badge">🏆 30 / 30 Mərhələ Tamamlandı</div>
+        <h1 class="victory-title">Təbrik edirik! Siz Faiz mövzusunu tam anlamısınız!</h1>
+        <p class="victory-subtitle">
+          Bütün maneələri aşaraq Riyaziyyat Ustası zirvəsinə çatdınız. Aşağıda nəticələrinizlə tanış ola bilərsiniz:
+        </p>
+
+        <div class="victory-stats">
+          <div class="v-stat">
+            <span>Dəqiqlik</span>
+            <strong id="vAccuracy">100%</strong>
+          </div>
+          <div class="v-stat">
+            <span>Ümumi Xal</span>
+            <strong id="vScore">0</strong>
+          </div>
+          <div class="v-stat">
+            <span>Vaxt</span>
+            <strong id="vTime">00:00</strong>
+          </div>
+          <div class="v-stat">
+            <span>Cəhdlər</span>
+            <strong id="vAttempts">30 / 30</strong>
+          </div>
+          <div class="v-stat">
+            <span>Ən Yüksək Seriya</span>
+            <strong id="vBestStreak">🔥 0</strong>
+          </div>
+          <div class="v-stat">
+            <span>Qəhrəman Səviyyəsi</span>
+            <strong>👑 Tier 3 Usta</strong>
+          </div>
+        </div>
+
+        <div class="victory-actions">
+          <button class="primary-btn lg" id="playAgainBtn" type="button">
+            🔄 Yenidən Oyna
+          </button>
+          <button class="secondary-btn lg" id="victoryMapBtn" type="button">
+            🗺️ Mərhələləri Təkrarla
+          </button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Evolution Modal (After Level 10 & Level 20) -->
+  <div class="modal-backdrop hidden" id="evolutionModal" role="dialog" aria-modal="true">
+    <div class="modal-card evolution-card">
+      <div class="evo-glow" id="evoGlow">✨</div>
+      <span class="evo-badge" id="evoBadge">TƏKAMÜL!</span>
+      <h2 id="evoTitle">Yeni Qəhrəman Açıldı!</h2>
+      <p id="evoDesc"></p>
+      <ul class="evo-perks" id="evoPerks"></ul>
+      <button class="primary-btn lg" id="evoContinueBtn" type="button">
+        ⚡ Yeni Güclə Davam Et!
+      </button>
+    </div>
+  </div>
+
+  <!-- Level Selector & Teacher Mode Modal -->
+  <div class="modal-backdrop hidden" id="mapModal" role="dialog" aria-modal="true">
+    <div class="modal-card map-card">
+      <div class="modal-head">
+        <h2>🗺️ 30 Mərhələ Xəritəsi</h2>
+        <button class="close-btn" id="closeMapBtn" type="button" aria-label="Bağla">✕</button>
+      </div>
+
+      <div class="teacher-bar">
+        <label class="switch-label">
+          <input type="checkbox" id="teacherModeToggle" />
+          <span>👩‍🏫 Müəllim Rejimi (Bütün mərhələləri sərbəst aç)</span>
+        </label>
+        <button class="ghost-btn sm" id="resetProgressBtn" type="button">Tərəqqini Sıfırla</button>
+      </div>
+
+      <div class="map-tiers" id="mapTiers"></div>
+    </div>
+  </div>
+
+  <!-- iOS / Manual Install Info Modal -->
+  <div class="modal-backdrop hidden" id="installModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>📲 Cihaza Quraşdır (PWA)</h2>
+        <button class="close-btn" id="closeInstallBtn" type="button" aria-label="Bağla">✕</button>
+      </div>
+      <p>
+        Bu oyunu telefon, planşet və ya kompüterinizin əsas ekranına əlavə edərək internetsiz də tətbiq kimi istifadə edə bilərsiniz:
+      </p>
+      <ul class="install-steps">
+        <li><strong>Android / Chrome / Edge:</strong> Brauzer menyusundan <em>"Ana ekrana əlavə et"</em> və ya <em>"Quraşdır"</em> seçin.</li>
+        <li><strong>iPhone / iPad (Safari):</strong> Aşağıdakı <em>Paylaş (Share)</em> düyməsinə toxunub <em>"Ana Ekrana Əlavə Et"</em> (Add to Home Screen) seçin.</li>
+      </ul>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
